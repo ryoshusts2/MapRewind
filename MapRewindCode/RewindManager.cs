@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Saves;
@@ -47,7 +48,7 @@ public static class RewindManager
                 GD.Print($"[MapRewind] 成功记录节点: {nodeName}");
             }
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
             GD.PrintErr($"[MapRewind] 记录快照失败: {ex.Message}");
         }
@@ -95,7 +96,8 @@ public static class RewindManager
         }
         
         var tree = Engine.GetMainLoop() as SceneTree;
-        tree?.Root.AddChild(canvasLayer);
+        if (tree == null) return;
+        tree.Root.AddChild(canvasLayer);
 
         var tween = NGame.Instance.CreateTween();
         for (int i = 0; i < labels.Count; i++)
@@ -116,7 +118,6 @@ public static class RewindManager
             if (rootScene != null && rootScene.CurrentScene != null)
             {
                 rootScene.CurrentScene.Visible = false;
-                // 【核心修复】加上 Node. 前缀
                 rootScene.CurrentScene.ProcessMode = Node.ProcessModeEnum.Disabled;
             }
 
@@ -129,7 +130,7 @@ public static class RewindManager
                 GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
             }
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
             GD.PrintErr($"[MapRewind] 回溯异常: {ex.Message}\n{ex.StackTrace}");
         }
@@ -146,7 +147,7 @@ public static class RewindManager
                         if (GodotObject.IsInstanceValid(canvasLayer))
                         {
                             canvasLayer.QueueFree();
-                            GD.Print("[MapRewind] 遮罩层已销毁，画面恢复！"）;
+                            GD.Print("[MapRewind] 遮罩层已销毁，画面恢复！");
                         }
                     };
                 }
