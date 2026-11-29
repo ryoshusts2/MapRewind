@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Nodes;
-using MegaCrit.Sts2.Core.Assets;
 using Godot;
 
 namespace MapRewind;
@@ -32,7 +30,6 @@ public static class RewindManager
             if (snapshot != null)
             {
                 string nodeName = $"第 {actIndex + 1} 层 - 坐标({col}, {row})";
-
                 if (History.Count > 0)
                 {
                     var last = History[^1];
@@ -62,6 +59,7 @@ public static class RewindManager
         var data = History[index];
         if (data.RunData == null || NGame.Instance == null) return;
 
+        // 1. 创建全屏黑底和绝对居中的诗句
         var canvasLayer = new CanvasLayer();
         var overlay = new ColorRect();
         overlay.Color = new Color(0.05f, 0.02f, 0.02f, 1.0f); 
@@ -114,28 +112,27 @@ public static class RewindManager
             await NGame.Instance.ToSignal(tween, Tween.SignalName.Finished);
             await Task.Delay(1000); 
 
-            GD.Print("[MapRewind] 正在执行完美复刻版 LoadRun...");
+            GD.Print("[MapRewind] 【物理切场版】正在执行！");
             
             RunState runState = RunState.FromSerializable(data.RunData);
             if (runState != null && NGame.Instance.RootSceneContainer != null)
             {
-                // 严格按照原版 LoadRun 的源码步骤执行！
-                
-                // 1. 预加载角色和场景资源（极其关键，不加载必空指针）
-                try { await PreloadManager.LoadRunAssets(runState.Players.Select(p => p.Character)); } catch (Exception e) { GD.PrintErr("[MapRewind] 预加载角色失败: " + e.Message); }
-                try { await PreloadManager.LoadActAssets(runState.Act); } catch (Exception e) { GD.PrintErr("[MapRewind] 预加载层失败: " + e.Message); }
-
-                // 2. 重置全局状态机
+                // 1. 启动新局
                 RunManager.Instance.Launch();
 
-                // 3. 强行替换场景树的主节点
+                // 2. 生成新的游戏主节点并替换场景（此时旧场景会被丢弃到回收站）
                 var newRunNode = NRun.Create(runState);
                 if (newRunNode != null)
                 {
                     NGame.Instance.RootSceneContainer.SetCurrentScene(newRunNode);
                 }
 
-                // 4. 生成新地图，并把玩家塞进去
+                // 3. 【核心突破】给底层两帧的时间，让 Godot 把旧场景的僵尸代码彻底扫进垃圾堆！
+                await NGame.Instance.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await NGame.Instance.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+
+                // 4. 此时旧场景已死透，再安全地生成新地图
+                GD.Print("[MapRewind] 旧场景已清理，正在生成新地图...");
                 await RunManager.Instance.GenerateMap();
                 try { await RunManager.Instance.LoadIntoLatestMapCoord(null); } catch { }
 
