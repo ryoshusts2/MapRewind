@@ -60,6 +60,7 @@ public static class RewindManager
         var data = History[index];
         if (data.RunData == null || NGame.Instance == null) return;
 
+        // 1. 创建全屏黑底和绝对居中的诗句
         var canvasLayer = new CanvasLayer();
         var overlay = new ColorRect();
         overlay.Color = new Color(0.05f, 0.02f, 0.02f, 1.0f); 
@@ -109,25 +110,33 @@ public static class RewindManager
         {
             GD.Print($"[MapRewind] 准备回溯到: {data.NodeName}");
             
+            // 等待诗句动画播完
             await NGame.Instance.ToSignal(tween, Tween.SignalName.Finished);
-            await Task.Delay(1000); 
+            await Task.Delay(1500); // 多给 1.5 秒让旧场景彻底停摆
 
-            GD.Print("[MapRewind] 正在执行原版 LoadRun...");
+            GD.Print("[MapRewind] 正在执行手动暴力重建（绕过原版 LoadRun）...");
             
-            var rootScene = NGame.Instance.RootSceneContainer;
-            if (rootScene != null && rootScene.CurrentScene != null)
-            {
-                rootScene.CurrentScene.Visible = false;
-                rootScene.CurrentScene.ProcessMode = Node.ProcessModeEnum.Disabled;
-            }
-
-            await Task.Delay(1000);
-
             RunState runState = RunState.FromSerializable(data.RunData);
-            if (runState != null)
+            if (runState != null && NGame.Instance.RootSceneContainer != null)
             {
-                try { await NGame.Instance.LoadRun(runState, null); } catch { }
-                GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
+                // 【核心突破1】重置跑团全局状态，清空旧数据
+                RunManager.Instance.Launch();
+
+                // 【核心突破2】根据快照生成全新的游戏主场景
+                var newRunNode = NRun.Create(runState);
+                if (newRunNode != null)
+                {
+                    // 【核心突破3】直接替换场景。原版的 SetCurrentScene 会自动销毁旧场景，不用我们操心。
+                    NGame.Instance.RootSceneContainer.SetCurrentScene(newRunNode);
+                    
+                    // 手动生成地图
+                    await RunManager.Instance.GenerateMap();
+                    
+                    // 【核心突破4】强制把玩家放在地图节点上（忽略定位报错）
+                    try { await RunManager.Instance.LoadIntoLatestMapCoord(null); } catch { }
+
+                    GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
+                }
             }
         }
         catch (Exception ex)
