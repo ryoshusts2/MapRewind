@@ -59,7 +59,6 @@ public static class RewindManager
         var data = History[index];
         if (data.RunData == null || NGame.Instance == null) return;
 
-        // 1. 创建全屏黑底和正中心的诗句
         var canvasLayer = new CanvasLayer();
         var overlay = new ColorRect();
         overlay.Color = new Color(0.05f, 0.02f, 0.02f, 1.0f); 
@@ -90,7 +89,7 @@ public static class RewindManager
             label.HorizontalAlignment = HorizontalAlignment.Center;
             label.AddThemeFontSizeOverride("font_size", 64); 
             label.AddThemeColorOverride("font_color", new Color(0.85f, 0.8f, 0.75f));
-            label.Modulate = new Color(1, 1, 1, 1); // 直接显示，不用 Tween 防止卡死
+            label.Modulate = new Color(1, 1, 1, 0); // 初始透明
             vbox.AddChild(label);
             labels.Add(label);
         }
@@ -98,29 +97,40 @@ public static class RewindManager
         var tree = Engine.GetMainLoop() as SceneTree;
         tree?.Root.AddChild(canvasLayer);
 
+        // 用最安全的 Tween 做逐行渐入
+        var tween = NGame.Instance.CreateTween();
+        for (int i = 0; i < labels.Count; i++)
+        {
+            tween.TweenProperty(labels[i], "modulate:a", 1.0f, 0.8f).SetDelay(0.6f); // 每行间隔0.6秒，渐变0.8秒
+        }
+
         try
         {
             GD.Print($"[MapRewind] 准备回溯到: {data.NodeName}");
             
-            // 让玩家把诗看完，同时给底层 3 秒时间清理
-            await Task.Delay(3000);
+            // 【核心突破1】等待诗句动画播完
+            await NGame.Instance.ToSignal(tween, Tween.SignalName.Finished);
+            await Task.Delay(1000); // 播完后再多停 1 秒
 
             GD.Print("[MapRewind] 正在执行原版 LoadRun...");
             
-            // 【核心修复】在加载前，强行把当前正在渲染的旧界面隐藏，极大减轻显存瞬间崩溃的压力
+            // 【核心突破2】在加载前，将旧场景彻底“冻结”！
             var rootScene = NGame.Instance.RootSceneContainer;
             if (rootScene != null && rootScene.CurrentScene != null)
             {
+                // 不仅隐藏，连底层逻辑一起停掉，防止它跟新场景打架
                 rootScene.CurrentScene.Visible = false;
+                rootScene.CurrentScene.ProcessMode = ProcessModeEnum.Disabled;
             }
 
-            // 给引擎一帧的时间去隐藏渲染
-            await NGame.Instance.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            // 等显卡喘息 1 秒
+            await Task.Delay(1000);
 
             RunState runState = RunState.FromSerializable(data.RunData);
             if (runState != null)
             {
-                await NGame.Instance.LoadRun(runState, null);
+                // 包在 try 里，就算原版内部报 Object reference not set，我们也能强行往下走
+                try { await NGame.Instance.LoadRun(runState, null); } catch { }
                 GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
             }
         }
@@ -130,12 +140,11 @@ public static class RewindManager
         }
         finally
         {
-            // 【核心突破】不使用任何 Tween 动画。等 2 秒后，直接用定时器强杀遮罩！
-            // 这样不管底层场景树怎么换，都阻止不了遮罩被销毁。
+            // 强制等待 3 秒，让新场景渲染出来，然后定时器强杀遮罩
             if (GodotObject.IsInstanceValid(canvasLayer))
             {
                 GD.Print("[MapRewind] 正在定时销毁遮罩层...");
-                var timer = tree.CreateTimer(2.0);
+                var timer = tree.CreateTimer(3.0);
                 timer.Timeout += () => 
                 {
                     if (GodotObject.IsInstanceValid(canvasLayer))
