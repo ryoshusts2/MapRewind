@@ -41,6 +41,16 @@ public static class GlobalUIPatch
         _currentOverlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _currentOverlay.MouseFilter = Control.MouseFilterEnum.Stop; 
 
+        // 【新增】监听手机的“返回键/返回手势”
+        _currentOverlay.GuiInput += (InputEvent @event) =>
+        {
+            if (@event.IsActionPressed("ui_cancel")) // ui_cancel 是 Godot 默认的返回键映射
+            {
+                CloseOverlay();
+                _currentOverlay.AcceptEvent(); // 拦截事件，防止穿透到原版游戏
+            }
+        };
+
         var panel = new PanelContainer();
         panel.SetAnchorsPreset(Control.LayoutPreset.Center);
         panel.CustomMinimumSize = new Vector2(800, 600); 
@@ -92,14 +102,8 @@ public static class GlobalUIPatch
             }
         }
 
-        // 【核心修改】加上了这个可以主动关闭界面的按钮
-        var btnClose = new Button() { Text = "关闭地图 (取消回溯)" };
-        btnClose.Pressed += () => {
-            if (_currentOverlay != null && GodotObject.IsInstanceValid(_currentOverlay)) {
-                _currentOverlay.QueueFree();
-                _currentOverlay = null;
-            }
-        };
+        var btnClose = new Button() { Text = "取消并关闭地图 (或按返回键)" };
+        btnClose.Pressed += CloseOverlay;
         vbox.AddChild(btnClose);
 
         _currentOverlay.AddChild(panel);
@@ -120,11 +124,20 @@ public static class GlobalUIPatch
             Callable.From(() => { _ = RewindManager.RewindTo(index); }).CallDeferred();
         };
         
-        // 点取消时自动关闭确认框
         confirmDialog.Canceled += () => {
             if (GodotObject.IsInstanceValid(confirmDialog)) confirmDialog.QueueFree();
         };
         
         confirmDialog.PopupCentered();
+    }
+
+    // 【新增】统一处理关闭界面的逻辑
+    private static void CloseOverlay()
+    {
+        if (_currentOverlay != null && GodotObject.IsInstanceValid(_currentOverlay))
+        {
+            _currentOverlay.QueueFree();
+            _currentOverlay = null;
+        }
     }
 }
