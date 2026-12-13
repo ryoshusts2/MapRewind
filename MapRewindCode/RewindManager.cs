@@ -18,7 +18,6 @@ public static class RewindManager
     {
         public string NodeName = string.Empty;
         public SerializableRun? RunData;
-        public SerializableRoom? RoomData;
         public int ActIndex;
         public int Col;
         public int Row;
@@ -45,7 +44,6 @@ public static class RewindManager
                 {
                     NodeName = nodeName,
                     RunData = snapshot,
-                    RoomData = snapshot.PreFinishedRoom,
                     ActIndex = actIndex,
                     Col = col,
                     Row = row
@@ -119,7 +117,6 @@ public static class RewindManager
 
             GD.Print("[MapRewind] 正在执行【防随机数错位】完美读档...");
             
-            // 复刻主菜单读档流程
             RunManager.Instance?.CleanUp();
             await Task.Delay(100);
 
@@ -129,28 +126,25 @@ public static class RewindManager
             {
                 await RunManager.Instance.SetUpSavedSingleplayer(loadedState, data.RunData);
                 
-                // 【核心修复】为了防错位，我们手动接管 LoadRun 的内部流程
                 NGame.Instance.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
                 
-                // 预加载资源
                 await PreloadManager.LoadRunAssets(loadedState.Players.Select(p => p.Character));
                 await PreloadManager.LoadActAssets(loadedState.Act);
                 
-                // 【关键】记住当前的 RNG 状态
                 var originalRngState = loadedState.Rng.ToSerializable();
                 
-                // 启动跑团并生成主场景
                 RunManager.Instance.Launch();
                 NGame.Instance.RootSceneContainer.SetCurrentScene(NRun.Create(loadedState));
                 
-                // 强行生成地图（这一步必定会消耗 RNG）
                 await RunManager.Instance.GenerateMap();
                 
-                // 【绝杀】把 RNG 状态强行倒回生成地图前！
                 loadedState.Rng.LoadFromSerializable(originalRngState);
                 
-                // 最后再加载房间数据，确保事件和过去一模一样
-                await RunManager.Instance.LoadIntoLatestMapCoord(AbstractRoom.FromSerializable(data.RoomData, loadedState));
+                // 这里直接用 data.RunData.PreFinishedRoom，不需要单独声明 SerializableRoom 类型
+                if (data.RunData.PreFinishedRoom != null)
+                {
+                    await RunManager.Instance.LoadIntoLatestMapCoord(AbstractRoom.FromSerializable(data.RunData.PreFinishedRoom, loadedState));
+                }
                 
                 GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
             }
