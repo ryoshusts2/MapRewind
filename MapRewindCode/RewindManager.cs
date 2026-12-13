@@ -8,7 +8,7 @@ using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Multiplayer;
-using MegaCrit.Sts2.Core.Rooms; // <--- 罪魁祸首就是漏了这一行！
+using MegaCrit.Sts2.Core.Rooms;
 using Godot;
 
 namespace MapRewind;
@@ -33,7 +33,8 @@ public static class RewindManager
         try
         {
             var json = JsonSerializer.Serialize(History);
-            using var file = FileAccess.Open(SaveFilePath, FileAccess.ModeFlags.Write);
+            // 【修复1】明确指定 Godot.FileAccess
+            using var file = Godot.FileAccess.Open(SaveFilePath, Godot.FileAccess.ModeFlags.Write);
             file.StoreString(json);
         }
         catch (Exception ex)
@@ -46,9 +47,9 @@ public static class RewindManager
     {
         try
         {
-            if (FileAccess.FileExists(SaveFilePath))
+            if (Godot.FileAccess.FileExists(SaveFilePath))
             {
-                using var file = FileAccess.Open(SaveFilePath, FileAccess.ModeFlags.Read);
+                using var file = Godot.FileAccess.Open(SaveFilePath, Godot.FileAccess.ModeFlags.Read);
                 var json = file.GetAsText();
                 var loaded = JsonSerializer.Deserialize<List<SnapshotData>>(json);
                 if (loaded != null)
@@ -72,9 +73,10 @@ public static class RewindManager
             SerializableRun snapshot = RunManager.Instance.ToSave(room);
             if (snapshot != null)
             {
-                string currentSeed = snapshot.Seed ?? "unknown_seed";
+                // 【修复2】用开局时间戳作为唯一的局内指纹，绝对不重复
+                string currentSeed = snapshot.StartTime.ToString();
 
-                // 局内指纹锁：防止上一局的快照污染现局
+                // 局内指纹锁
                 if (History.Count > 0 && History[0].RunSeed != currentSeed)
                 {
                     GD.Print("[MapRewind] 检测到开启了新的一局，已自动清空上一局的历史记录。");
