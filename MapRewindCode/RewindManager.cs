@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Rooms; // <--- 罪魁祸首就是漏了这一行！
 using Godot;
 
 namespace MapRewind;
@@ -18,7 +19,7 @@ public static class RewindManager
     {
         public string NodeName { get; set; } = string.Empty;
         public SerializableRun? RunData { get; set; }
-        public string RunSeed { get; set; } = string.Empty; // 记录当局的唯一指纹
+        public string RunSeed { get; set; } = string.Empty; 
         public int ActIndex { get; set; }
         public int Col { get; set; }
         public int Row { get; set; }
@@ -71,10 +72,9 @@ public static class RewindManager
             SerializableRun snapshot = RunManager.Instance.ToSave(room);
             if (snapshot != null)
             {
-                // 获取当前局的 Seed 指纹（字符串类型）
                 string currentSeed = snapshot.Seed ?? "unknown_seed";
 
-                // 【核心安全锁】如果发现指纹变了，说明玩家开了新局，直接清空旧历史！
+                // 局内指纹锁：防止上一局的快照污染现局
                 if (History.Count > 0 && History[0].RunSeed != currentSeed)
                 {
                     GD.Print("[MapRewind] 检测到开启了新的一局，已自动清空上一局的历史记录。");
