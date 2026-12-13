@@ -108,34 +108,31 @@ public static class RewindManager
         try
         {
             GD.Print($"[MapRewind] 准备回溯到: {data.NodeName}");
-            
             await NGame.Instance.ToSignal(tween, Tween.SignalName.Finished);
             await Task.Delay(1000); 
 
-            GD.Print("[MapRewind] 【物理切场版】正在执行！");
+            GD.Print("[MapRewind] 【复刻主菜单】正在执行安全读档流程...");
             
-            RunState runState = RunState.FromSerializable(data.RunData);
-            if (runState != null && NGame.Instance.RootSceneContainer != null)
+            // 严格复刻原版 OnContinueButtonPressedAsync 的底层逻辑！
+            if (RunManager.Instance != null)
             {
-                // 1. 启动新局
-                RunManager.Instance.Launch();
+                // 1. 彻底清理旧跑团状态
+                RunManager.Instance.CleanUp();
+            }
 
-                // 2. 生成新的游戏主节点并替换场景（此时旧场景会被丢弃到回收站）
-                var newRunNode = NRun.Create(runState);
-                if (newRunNode != null)
-                {
-                    NGame.Instance.RootSceneContainer.SetCurrentScene(newRunNode);
-                }
+            await Task.Delay(100);
 
-                // 3. 【核心突破】给底层两帧的时间，让 Godot 把旧场景的僵尸代码彻底扫进垃圾堆！
-                await NGame.Instance.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                await NGame.Instance.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-
-                // 4. 此时旧场景已死透，再安全地生成新地图
-                GD.Print("[MapRewind] 旧场景已清理，正在生成新地图...");
-                await RunManager.Instance.GenerateMap();
-                try { await RunManager.Instance.LoadIntoLatestMapCoord(null); } catch { }
-
+            // 2. 反序列化数据
+            RunState loadedState = RunState.FromSerializable(data.RunData);
+            
+            if (loadedState != null && RunManager.Instance != null)
+            {
+                // 3. 设置单人存档的全局状态（这一步最关键！）
+                await RunManager.Instance.SetUpSavedSingleplayer(loadedState, data.RunData);
+                
+                // 4. 让原版引擎去自动处理旧的场景销毁和新的场景生成
+                await NGame.Instance.LoadRun(loadedState, data.RunData.PreFinishedRoom);
+                
                 GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
             }
         }
