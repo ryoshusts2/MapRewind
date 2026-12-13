@@ -20,8 +20,8 @@ public static class RewindPatches
             int row = mapCoord.HasValue ? mapCoord.Value.row : 0;
             int actIndex = runState.CurrentActIndex;
 
-            // 【核心修复】只存纯地图状态，绝不存半成品房间（传 null）
-            RewindManager.CaptureSnapshot(actIndex, col, row);
+            // 必须要把 __instance 传进去，否则 RewindManager 会报错编译不过
+            RewindManager.CaptureSnapshot(__instance, actIndex, col, row);
         }
         catch (System.Exception ex)
         {

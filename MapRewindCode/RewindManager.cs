@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Assets;
+using MegaCrit.Sts2.Core.Multiplayer;
 using Godot;
 
 namespace MapRewind;
@@ -14,6 +18,7 @@ public static class RewindManager
     {
         public string NodeName = string.Empty;
         public SerializableRun? RunData;
+        public SerializableRoom? RoomData;
         public int ActIndex;
         public int Col;
         public int Row;
@@ -21,12 +26,12 @@ public static class RewindManager
 
     public static List<SnapshotData> History = new();
 
-    public static void CaptureSnapshot(int actIndex, int col, int row)
+    public static void CaptureSnapshot(AbstractRoom room, int actIndex, int col, int row)
     {
         if (RunManager.Instance == null) return;
         try
         {
-            SerializableRun snapshot = RunManager.Instance.ToSave(null);
+            SerializableRun snapshot = RunManager.Instance.ToSave(room);
             if (snapshot != null)
             {
                 string nodeName = $"第 {actIndex + 1} 层 - 坐标({col}, {row})";
@@ -40,6 +45,7 @@ public static class RewindManager
                 {
                     NodeName = nodeName,
                     RunData = snapshot,
+                    RoomData = snapshot.PreFinishedRoom,
                     ActIndex = actIndex,
                     Col = col,
                     Row = row
@@ -59,7 +65,7 @@ public static class RewindManager
         var data = History[index];
         if (data.RunData == null || NGame.Instance == null) return;
 
-        // 1. 创建全屏黑底和绝对居中的诗句
+        // UI 遮罩
         var canvasLayer = new CanvasLayer();
         var overlay = new ColorRect();
         overlay.Color = new Color(0.05f, 0.02f, 0.02f, 1.0f); 
@@ -111,27 +117,40 @@ public static class RewindManager
             await NGame.Instance.ToSignal(tween, Tween.SignalName.Finished);
             await Task.Delay(1000); 
 
-            GD.Print("[MapRewind] 【复刻主菜单】正在执行安全读档流程...");
+            GD.Print("[MapRewind] 正在执行【防随机数错位】完美读档...");
             
-            // 严格复刻原版 OnContinueButtonPressedAsync 的底层逻辑！
-            if (RunManager.Instance != null)
-            {
-                // 1. 彻底清理旧跑团状态
-                RunManager.Instance.CleanUp();
-            }
-
+            // 复刻主菜单读档流程
+            RunManager.Instance?.CleanUp();
             await Task.Delay(100);
 
-            // 2. 反序列化数据
             RunState loadedState = RunState.FromSerializable(data.RunData);
             
             if (loadedState != null && RunManager.Instance != null)
             {
-                // 3. 设置单人存档的全局状态（这一步最关键！）
                 await RunManager.Instance.SetUpSavedSingleplayer(loadedState, data.RunData);
                 
-                // 4. 让原版引擎去自动处理旧的场景销毁和新的场景生成
-                await NGame.Instance.LoadRun(loadedState, data.RunData.PreFinishedRoom);
+                // 【核心修复】为了防错位，我们手动接管 LoadRun 的内部流程
+                NGame.Instance.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
+                
+                // 预加载资源
+                await PreloadManager.LoadRunAssets(loadedState.Players.Select(p => p.Character));
+                await PreloadManager.LoadActAssets(loadedState.Act);
+                
+                // 【关键】记住当前的 RNG 状态
+                var originalRngState = loadedState.Rng.ToSerializable();
+                
+                // 启动跑团并生成主场景
+                RunManager.Instance.Launch();
+                NGame.Instance.RootSceneContainer.SetCurrentScene(NRun.Create(loadedState));
+                
+                // 强行生成地图（这一步必定会消耗 RNG）
+                await RunManager.Instance.GenerateMap();
+                
+                // 【绝杀】把 RNG 状态强行倒回生成地图前！
+                loadedState.Rng.LoadFromSerializable(originalRngState);
+                
+                // 最后再加载房间数据，确保事件和过去一模一样
+                await RunManager.Instance.LoadIntoLatestMapCoord(AbstractRoom.FromSerializable(data.RoomData, loadedState));
                 
                 GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
             }
@@ -144,7 +163,6 @@ public static class RewindManager
         {
             if (GodotObject.IsInstanceValid(canvasLayer) && tree != null)
             {
-                GD.Print("[MapRewind] 正在定时销毁遮罩层...");
                 var timer = tree.CreateTimer(3.0);
                 if (timer != null)
                 {
@@ -153,7 +171,6 @@ public static class RewindManager
                         if (GodotObject.IsInstanceValid(canvasLayer))
                         {
                             canvasLayer.QueueFree();
-                            GD.Print("[MapRewind] 遮罩层已销毁，画面恢复！");
                         }
                     };
                 }
