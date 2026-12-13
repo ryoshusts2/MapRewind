@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Nodes;
-using MegaCrit.Sts2.Core.Rooms;
-using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Multiplayer;
 using Godot;
 
@@ -16,14 +16,52 @@ public static class RewindManager
 {
     public class SnapshotData
     {
-        public string NodeName = string.Empty;
-        public SerializableRun? RunData;
-        public int ActIndex;
-        public int Col;
-        public int Row;
+        public string NodeName { get; set; } = string.Empty;
+        public SerializableRun? RunData { get; set; }
+        public string RunSeed { get; set; } = string.Empty; // 记录当局的唯一指纹
+        public int ActIndex { get; set; }
+        public int Col { get; set; }
+        public int Row { get; set; }
     }
 
     public static List<SnapshotData> History = new();
+    private const string SaveFilePath = "user://MapRewindHistory.json";
+
+    public static void SaveHistoryToFile()
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(History);
+            using var file = FileAccess.Open(SaveFilePath, FileAccess.ModeFlags.Write);
+            file.StoreString(json);
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[MapRewind] 保存历史记录失败: {ex.Message}");
+        }
+    }
+
+    public static void LoadHistoryFromFile()
+    {
+        try
+        {
+            if (FileAccess.FileExists(SaveFilePath))
+            {
+                using var file = FileAccess.Open(SaveFilePath, FileAccess.ModeFlags.Read);
+                var json = file.GetAsText();
+                var loaded = JsonSerializer.Deserialize<List<SnapshotData>>(json);
+                if (loaded != null)
+                {
+                    History = loaded;
+                    GD.Print($"[MapRewind] 成功从本地恢复 {History.Count} 个历史节点！");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[MapRewind] 读取历史记录失败: {ex.Message}");
+        }
+    }
 
     public static void CaptureSnapshot(AbstractRoom room, int actIndex, int col, int row)
     {
@@ -33,6 +71,16 @@ public static class RewindManager
             SerializableRun snapshot = RunManager.Instance.ToSave(room);
             if (snapshot != null)
             {
+                // 获取当前局的 Seed 指纹（字符串类型）
+                string currentSeed = snapshot.Seed ?? "unknown_seed";
+
+                // 【核心安全锁】如果发现指纹变了，说明玩家开了新局，直接清空旧历史！
+                if (History.Count > 0 && History[0].RunSeed != currentSeed)
+                {
+                    GD.Print("[MapRewind] 检测到开启了新的一局，已自动清空上一局的历史记录。");
+                    History.Clear();
+                }
+
                 string nodeName = $"第 {actIndex + 1} 层 - 坐标({col}, {row})";
                 if (History.Count > 0)
                 {
@@ -40,21 +88,21 @@ public static class RewindManager
                     if (last.Col == col && last.Row == row && last.ActIndex == actIndex) return;
                 }
 
-                History.Add(new SnapshotData
-                {
-                    NodeName = nodeName,
-                    RunData = snapshot,
-                    ActIndex = actIndex,
-                    Col = col,
-                    Row = row
+                History.Add(new SnapshotData 
+                { 
+                    NodeName = nodeName, 
+                    RunData = snapshot, 
+                    RunSeed = currentSeed,
+                    ActIndex = actIndex, 
+                    Col = col, 
+                    Row = row 
                 });
-                GD.Print($"[MapRewind] 成功记录节点: {nodeName}");
+                
+                GD.Print($"[MapRewind] 成功记录节点: {nodeName} (Seed: {currentSeed})");
+                SaveHistoryToFile();
             }
         }
-        catch (Exception ex)
-        {
-            GD.PrintErr($"[MapRewind] 记录快照失败: {ex.Message}");
-        }
+        catch (Exception ex) { GD.PrintErr($"[MapRewind] 记录快照失败: {ex.Message}"); }
     }
 
     public static async Task RewindTo(int index)
@@ -63,7 +111,6 @@ public static class RewindManager
         var data = History[index];
         if (data.RunData == null || NGame.Instance == null) return;
 
-        // UI 遮罩
         var canvasLayer = new CanvasLayer();
         var overlay = new ColorRect();
         overlay.Color = new Color(0.05f, 0.02f, 0.02f, 1.0f); 
@@ -115,8 +162,6 @@ public static class RewindManager
             await NGame.Instance.ToSignal(tween, Tween.SignalName.Finished);
             await Task.Delay(1000); 
 
-            GD.Print("[MapRewind] 正在执行【防随机数错位】完美读档...");
-            
             RunManager.Instance?.CleanUp();
             await Task.Delay(100);
 
@@ -125,47 +170,23 @@ public static class RewindManager
             if (loadedState != null && RunManager.Instance != null)
             {
                 await RunManager.Instance.SetUpSavedSingleplayer(loadedState, data.RunData);
-                
                 NGame.Instance.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
+                await NGame.Instance.LoadRun(loadedState, data.RunData.PreFinishedRoom);
                 
-                await PreloadManager.LoadRunAssets(loadedState.Players.Select(p => p.Character));
-                await PreloadManager.LoadActAssets(loadedState.Act);
-                
-                var originalRngState = loadedState.Rng.ToSerializable();
-                
-                RunManager.Instance.Launch();
-                NGame.Instance.RootSceneContainer.SetCurrentScene(NRun.Create(loadedState));
-                
-                await RunManager.Instance.GenerateMap();
-                
-                loadedState.Rng.LoadFromSerializable(originalRngState);
-                
-                // 这里直接用 data.RunData.PreFinishedRoom，不需要单独声明 SerializableRoom 类型
-                if (data.RunData.PreFinishedRoom != null)
-                {
-                    await RunManager.Instance.LoadIntoLatestMapCoord(AbstractRoom.FromSerializable(data.RunData.PreFinishedRoom, loadedState));
-                }
-                
-                GD.Print($"[MapRewind] 成功回溯到: {data.NodeName}");
+                try { await SaveManager.Instance.SaveRun(null); } catch { }
             }
         }
-        catch (Exception ex)
-        {
-            GD.PrintErr($"[MapRewind] 回溯异常: {ex.Message}\n{ex.StackTrace}");
-        }
+        catch (Exception ex) { GD.PrintErr($"[MapRewind] 回溯异常: {ex.Message}\n{ex.StackTrace}"); }
         finally
         {
-            if (GodotObject.IsInstanceValid(canvasLayer) && tree != null)
+            if (GodotObject.IsInstanceValid(canvasLayer))
             {
-                var timer = tree.CreateTimer(3.0);
-                if (timer != null)
+                var t = tree.CreateTimer(3.0);
+                if (t != null)
                 {
-                    timer.Timeout += () => 
+                    t.Timeout += () =>
                     {
-                        if (GodotObject.IsInstanceValid(canvasLayer))
-                        {
-                            canvasLayer.QueueFree();
-                        }
+                        if (GodotObject.IsInstanceValid(canvasLayer)) canvasLayer.QueueFree();
                     };
                 }
             }

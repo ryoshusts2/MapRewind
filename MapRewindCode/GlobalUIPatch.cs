@@ -27,7 +27,6 @@ public static class GlobalUIPatch
         _canvas.AddChild(btn);
 
         btn.Pressed += ShowHistoryMap; 
-        GD.Print("[MapRewind] 全局按钮已注入！");
     }
 
     private static void ShowHistoryMap()
@@ -50,16 +49,19 @@ public static class GlobalUIPatch
         panel.AddChild(vbox);
 
         var title = new Label();
-        title.Text = "春秋蝉大人，你还要我等到什么时候！";
+        title.Text = "选择你要回溯的历史节点";
         title.HorizontalAlignment = HorizontalAlignment.Center;
         vbox.AddChild(title);
 
+        var scroll = new ScrollContainer();
+        scroll.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        vbox.AddChild(scroll);
+
         var grid = new GridContainer();
         grid.Columns = 7; 
-        grid.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
-        vbox.AddChild(grid);
+        scroll.AddChild(grid);
 
-        var currentActIndex = RewindManager.History[0].ActIndex;
+        var currentActIndex = RewindManager.History.Count > 0 ? RewindManager.History[0].ActIndex : 0;
         var actSnapshots = RewindManager.History.Where(h => h.ActIndex == currentActIndex)
             .OrderBy(h => h.Row).ThenBy(h => h.Col).ToList();
 
@@ -90,7 +92,8 @@ public static class GlobalUIPatch
             }
         }
 
-        var btnClose = new Button() { Text = "关闭地图" };
+        // 【核心修改】加上了这个可以主动关闭界面的按钮
+        var btnClose = new Button() { Text = "关闭地图 (取消回溯)" };
         btnClose.Pressed += () => {
             if (_currentOverlay != null && GodotObject.IsInstanceValid(_currentOverlay)) {
                 _currentOverlay.QueueFree();
@@ -108,13 +111,20 @@ public static class GlobalUIPatch
         var confirmDialog = new ConfirmationDialog();
         confirmDialog.DialogText = $"确定要回到 [{RewindManager.History[index].NodeName}] 吗？";
         _currentOverlay?.AddChild(confirmDialog);
+        
         confirmDialog.Confirmed += () => {
-            if (_currentOverlay != null && GodotObject.IsInstanceValid(_currentOverlay)) {
+            if (GodotObject.IsInstanceValid(_currentOverlay)) {
                 _currentOverlay.QueueFree();
                 _currentOverlay = null;
             }
             Callable.From(() => { _ = RewindManager.RewindTo(index); }).CallDeferred();
         };
+        
+        // 点取消时自动关闭确认框
+        confirmDialog.Canceled += () => {
+            if (GodotObject.IsInstanceValid(confirmDialog)) confirmDialog.QueueFree();
+        };
+        
         confirmDialog.PopupCentered();
     }
 }
