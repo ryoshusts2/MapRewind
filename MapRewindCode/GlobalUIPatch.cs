@@ -100,50 +100,9 @@ public static class GlobalUIPatch
         backBtn.Position = new Vector2(40, -160); // 放在左下角偏上的位置
         backBtn.CustomMinimumSize = new Vector2(120, 120);
         
-        // 字体大小和颜色
         backBtn.AddThemeFontSizeOverride("font_size", 64);
         backBtn.AddThemeColorOverride("font_color", new Color(1, 1, 1));
         
-        // 模拟原版的红色底图样式
-        var styleNormal = new StyleBoxFlat();
-        styleNormal.BgColor = new Color(0.65f, 0.1f, 0.1f);
-        styleNormal.BorderWidthBottom = 4;
-        styleNormal.BorderWidthTop = 4;
-        styleNormal.BorderWidthLeft = 4;
-        styleNormal.BorderWidthRight = 4;
-        styleNormal.BorderColor = new Color(0.4f, 0.05f, 0.05f);
-        
-        var styleHover = new StyleBoxFlat();
-        styleHover.BgColor = new Color(0.8f, 0.2f, 0.2f);
-        styleHover.BorderWidthBottom = 4;
-        styleHover.BorderWidthTop = 4;
-        styleHover.BorderWidthLeft = 4;
-        styleHover.BorderWidthRight = 4;
-        styleHover.BorderColor = new Color(0.5f, 0.1f, 0.1f);
-
-        backBtn.AddThemeStyleboxOverride("normal", styleNormal);
-        backBtn.AddThemeStyleboxOverride("hover", styleHover);
-        backBtn.AddThemeStyleboxOverride("pressed", styleHover);
-
-        backBtn.Pressed += () => {
-            if (_currentOverlay != null && GodotObject.IsInstanceValid(_currentOverlay))
-            {
-                _currentOverlay.QueueFree();
-                _currentOverlay = null;
-            }
-        };
-        _currentOverlay.AddChild(backBtn);
-        // ================= 核心修改：绘制原版左下角的返回键 =================
-        var backBtn = new Button() { Text = "◀" };
-        backBtn.SetAnchorsPreset(Control.LayoutPreset.BottomLeft);
-        backBtn.Position = new Vector2(40, -160); // 放在左下角偏上的位置
-        backBtn.CustomMinimumSize = new Vector2(120, 120);
-        
-        // 字体大小和颜色
-        backBtn.AddThemeFontSizeOverride("font_size", 64);
-        backBtn.AddThemeColorOverride("font_color", new Color(1, 1, 1));
-        
-        // 模拟原版的红色底图样式
         var styleNormal = new StyleBoxFlat();
         styleNormal.BgColor = new Color(0.65f, 0.1f, 0.1f);
         styleNormal.BorderWidthBottom = 4;
