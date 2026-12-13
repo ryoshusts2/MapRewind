@@ -3,13 +3,13 @@
   "name": "Map Rewind",
   "pck_name": "MapRewind",
   "author": "ryoshu, 閆老三",
-  "description": "支持单人/多人回溯到地图历史节点。",
+  "description": "支持单人回溯到地图历史节点。",
   "version": "0.1.29",
   "has_pck": false,
   "has_dll": true,
   "affects_gameplay": true,
-  "min_game_version": "0.113.0",
+  "min_game_version": "0.115.0",
   "dependencies": [
-    { "id": "STS2-RitsuLib" }
+    { "id": "STS2-RitsuLib", "version": "0.6.16" }
   ]
 }
