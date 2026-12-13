@@ -33,14 +33,10 @@ public static class RewindManager
         try
         {
             var json = JsonSerializer.Serialize(History);
-            // 【修复1】明确指定 Godot.FileAccess
             using var file = Godot.FileAccess.Open(SaveFilePath, Godot.FileAccess.ModeFlags.Write);
             file.StoreString(json);
         }
-        catch (Exception ex)
-        {
-            GD.PrintErr($"[MapRewind] 保存历史记录失败: {ex.Message}");
-        }
+        catch (Exception ex) { GD.PrintErr($"[MapRewind] 保存历史记录失败: {ex.Message}"); }
     }
 
     public static void LoadHistoryFromFile()
@@ -52,17 +48,10 @@ public static class RewindManager
                 using var file = Godot.FileAccess.Open(SaveFilePath, Godot.FileAccess.ModeFlags.Read);
                 var json = file.GetAsText();
                 var loaded = JsonSerializer.Deserialize<List<SnapshotData>>(json);
-                if (loaded != null)
-                {
-                    History = loaded;
-                    GD.Print($"[MapRewind] 成功从本地恢复 {History.Count} 个历史节点！");
-                }
+                if (loaded != null) History = loaded;
             }
         }
-        catch (Exception ex)
-        {
-            GD.PrintErr($"[MapRewind] 读取历史记录失败: {ex.Message}");
-        }
+        catch (Exception ex) { GD.PrintErr($"[MapRewind] 读取历史记录失败: {ex.Message}"); }
     }
 
     public static void CaptureSnapshot(AbstractRoom room, int actIndex, int col, int row)
@@ -73,13 +62,10 @@ public static class RewindManager
             SerializableRun snapshot = RunManager.Instance.ToSave(room);
             if (snapshot != null)
             {
-                // 【修复2】用开局时间戳作为唯一的局内指纹，绝对不重复
                 string currentSeed = snapshot.StartTime.ToString();
 
-                // 局内指纹锁
                 if (History.Count > 0 && History[0].RunSeed != currentSeed)
                 {
-                    GD.Print("[MapRewind] 检测到开启了新的一局，已自动清空上一局的历史记录。");
                     History.Clear();
                 }
 
@@ -90,17 +76,7 @@ public static class RewindManager
                     if (last.Col == col && last.Row == row && last.ActIndex == actIndex) return;
                 }
 
-                History.Add(new SnapshotData 
-                { 
-                    NodeName = nodeName, 
-                    RunData = snapshot, 
-                    RunSeed = currentSeed,
-                    ActIndex = actIndex, 
-                    Col = col, 
-                    Row = row 
-                });
-                
-                GD.Print($"[MapRewind] 成功记录节点: {nodeName} (Seed: {currentSeed})");
+                History.Add(new SnapshotData { NodeName = nodeName, RunData = snapshot, RunSeed = currentSeed, ActIndex = actIndex, Col = col, Row = row });
                 SaveHistoryToFile();
             }
         }
@@ -171,8 +147,9 @@ public static class RewindManager
             
             if (loadedState != null && RunManager.Instance != null)
             {
+                // 【核心修改】去掉了 NetSingleplayerGameService，原版会自己处理联机网络服务恢复
                 await RunManager.Instance.SetUpSavedSingleplayer(loadedState, data.RunData);
-                NGame.Instance.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
+                
                 await NGame.Instance.LoadRun(loadedState, data.RunData.PreFinishedRoom);
                 
                 try { await SaveManager.Instance.SaveRun(null); } catch { }

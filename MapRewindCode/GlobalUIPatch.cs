@@ -1,6 +1,7 @@
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Runs;
 using System.Linq;
 
 namespace MapRewind;
@@ -94,35 +95,19 @@ public static class GlobalUIPatch
 
         _currentOverlay.AddChild(panel);
 
-        // ================= 核心修改：绘制原版左下角的返回键 =================
+        // 关闭按钮
         var backBtn = new Button() { Text = "◀" };
         backBtn.SetAnchorsPreset(Control.LayoutPreset.BottomLeft);
-        backBtn.Position = new Vector2(40, -160); // 放在左下角偏上的位置
+        backBtn.Position = new Vector2(40, -160); 
         backBtn.CustomMinimumSize = new Vector2(120, 120);
-        
         backBtn.AddThemeFontSizeOverride("font_size", 64);
         backBtn.AddThemeColorOverride("font_color", new Color(1, 1, 1));
         
         var styleNormal = new StyleBoxFlat();
         styleNormal.BgColor = new Color(0.65f, 0.1f, 0.1f);
-        styleNormal.BorderWidthBottom = 4;
-        styleNormal.BorderWidthTop = 4;
-        styleNormal.BorderWidthLeft = 4;
-        styleNormal.BorderWidthRight = 4;
+        styleNormal.BorderWidthBottom = 4; styleNormal.BorderWidthTop = 4; styleNormal.BorderWidthLeft = 4; styleNormal.BorderWidthRight = 4;
         styleNormal.BorderColor = new Color(0.4f, 0.05f, 0.05f);
-        
-        var styleHover = new StyleBoxFlat();
-        styleHover.BgColor = new Color(0.8f, 0.2f, 0.2f);
-        styleHover.BorderWidthBottom = 4;
-        styleHover.BorderWidthTop = 4;
-        styleHover.BorderWidthLeft = 4;
-        styleHover.BorderWidthRight = 4;
-        styleHover.BorderColor = new Color(0.5f, 0.1f, 0.1f);
-
         backBtn.AddThemeStyleboxOverride("normal", styleNormal);
-        backBtn.AddThemeStyleboxOverride("hover", styleHover);
-        backBtn.AddThemeStyleboxOverride("pressed", styleHover);
-
         backBtn.Pressed += () => {
             if (_currentOverlay != null && GodotObject.IsInstanceValid(_currentOverlay))
             {
@@ -131,13 +116,23 @@ public static class GlobalUIPatch
             }
         };
         _currentOverlay.AddChild(backBtn);
-        // ====================================================================
 
         _canvas?.AddChild(_currentOverlay);
     }
 
     private static void ShowConfirmDialog(int index)
     {
+        // 【核心权限判断】如果当前是联机且不是房主，直接拦截
+        var netService = RunManager.Instance?.NetService;
+        if (netService != null && netService.Type == MegaCrit.Sts2.Core.Multiplayer.Game.NetGameType.Client)
+        {
+            var popup = new AcceptDialog();
+            popup.DialogText = "只有房主才能发动春秋蝉！";
+            _currentOverlay?.AddChild(popup);
+            popup.PopupCentered();
+            return;
+        }
+
         var confirmDialog = new ConfirmationDialog();
         confirmDialog.DialogText = $"确定要回到 [{RewindManager.History[index].NodeName}] 吗？";
         _currentOverlay?.AddChild(confirmDialog);
@@ -148,6 +143,15 @@ public static class GlobalUIPatch
                 _currentOverlay.QueueFree();
                 _currentOverlay = null;
             }
+            
+            // 发送网络同步指令
+            if (netService != null && netService.Type == MegaCrit.Sts2.Core.Multiplayer.Game.NetGameType.Host)
+            {
+                GD.Print("[MapRewind] 房主发送回溯同步广播...");
+                netService.SendMessage(new RewindNetMessage { TargetIndex = index });
+            }
+
+            // 执行房主自己的本地读档
             Callable.From(() => { _ = RewindManager.RewindTo(index); }).CallDeferred();
         };
         
