@@ -9,6 +9,8 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby; // 新增
+using MegaCrit.Sts2.Core.Entities.Multiplayer;    // 新增
 using MegaCrit.Sts2.Core.Rooms;
 using Godot;
 
