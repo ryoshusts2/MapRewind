@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
-using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;      // 修复 ILoadRunLobbyPlayer
+using MegaCrit.Sts2.Core.Entities.Multiplayer;        // 修复 NetErrorInfo
 using Godot;
 
 namespace MapRewind;
